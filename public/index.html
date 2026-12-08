@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f5;--panel:#fff;--ink:#17233b;--mute:#5f6b80;--line:#d5dbe5;--accent:#2347d6;--ok:#1b7f4b;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#10151f;--panel:#182030;--ink:#e6ebf5;--mute:#93a0b8;--line:#2a3550;--accent:#7b97ff;--ok:#5ad08f;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'IBM Plex Sans',system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 80px}
+h1{font-size:1.4rem;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 20px}
+textarea,input{width:100%;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+textarea{min-height:96px;resize:vertical}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:inherit;font-weight:600;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line);padding:6px 12px;font-weight:500}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;margin-top:10px;align-items:center}
+.status{margin-left:auto;color:var(--mute);font-size:.9rem}
+.log{margin-top:24px;border-left:2px solid var(--line);padding-left:16px}
+.step{margin-bottom:14px}
+.step b{font-weight:600}
+.step small{color:var(--mute)}
+.obs{font:.82rem/1.4 'IBM Plex Mono',monospace;color:var(--mute);white-space:pre-wrap;max-height:90px;overflow:auto;margin-top:4px}
+.result{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:20px;white-space:pre-wrap}
+.result.failed{border-color:var(--bad)}
+.files{margin-top:20px}
+.file{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-family:'IBM Plex Mono',monospace;font-size:.9rem}
+.hist{margin-top:32px;color:var(--mute);font-size:.9rem}
+.hist a{display:block;color:var(--ink);padding:4px 0;cursor:pointer;text-decoration:none}
+.hist a:hover{color:var(--accent)}
+@media(prefers-reduced-motion:no-preference){.pulse{animation:p 1.2s ease-in-out infinite}@keyframes p{50%{opacity:.4}}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Agent</h1>
+  <p class="sub">Bolo kya karna hai. Agent plan banayega, tools chalayega aur files save karega.</p>
+  <input id="pw" type="password" placeholder="App password" autocomplete="current-password" style="margin-bottom:10px">
+  <textarea id="task" placeholder="Jaise: ek todo app banao jisme dark mode ho"></textarea>
+  <div class="row"><button id="go">Task chalao</button><span class="status" id="status"></span></div>
+  <div id="out"></div>
+  <div class="hist" id="hist"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+$('pw').value = localStorage.getItem('pw') || '';
+let timer = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch('/.netlify/functions/' + path, { ...opts, headers: { 'x-app-password': $('pw').value, 'content-type': 'application/json' } });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
+  return j;
+}
+
+function dl(name, content) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content]));
+  a.download = name.split('/').pop();
+  a.click();
+}
+
+function render(d) {
+  const t = d.task;
+  const done = t.status === 'done' || t.status === 'failed';
+  $('status').innerHTML = done ? (t.status === 'done' ? 'Poora hua' : 'Fail hua') : '<span class="pulse">Kaam chal raha hai...</span>';
+  let h = '<div class="log">' + d.steps.map((s) =>
+    `<div class="step"><b>${esc(s.action)}</b> <small>via ${esc(s.provider)}</small><div>${esc(s.thought)}</div>${s.observation ? `<div class="obs">${esc(s.observation)}</div>` : ''}</div>`).join('') + '</div>';
+  if (done) h += `<div class="result ${t.status}">${esc(t.result)}</div>`;
+  if (d.files.length) h += '<div class="files">' + d.files.map((f, i) => `<div class="file">${esc(f.path)}<button class="ghost" data-i="${i}">Download</button></div>`).join('') + '</div>';
+  $('out').innerHTML = h;
+  $('out').querySelectorAll('button[data-i]').forEach((b) => (b.onclick = () => dl(d.files[b.dataset.i].path, d.files[b.dataset.i].content)));
+  return done;
+}
+
+function watch(id) {
+  clearInterval(timer);
+  const tick = async () => {
+    try { if (render(await api('task?id=' + id))) { clearInterval(timer); $('go').disabled = false; loadHist(); } }
+    catch (e) { $('status').textContent = e.message; clearInterval(timer); $('go').disabled = false; }
+  };
+  tick(); timer = setInterval(tick, 2500);
+}
+
+$('go').onclick = async () => {
+  const task = $('task').value.trim();
+  if (!task) return;
+  localStorage.setItem('pw', $('pw').value);
+  $('go').disabled = true; $('out').innerHTML = ''; $('status').textContent = 'Shuru ho raha hai...';
+  try { const { id } = await api('task', { method: 'POST', body: JSON.stringify({ task }) }); watch(id); }
+  catch (e) { $('status').textContent = e.message; $('go').disabled = false; }
+};
+
+async function loadHist() {
+  try {
+    const { tasks } = await api('task');
+    $('hist').innerHTML = tasks.length ? 'Pichhle tasks' + tasks.map((t) => `<a data-id="${t.id}">${esc(t.prompt.slice(0, 80))} (${t.status})</a>`).join('') : '';
+    $('hist').querySelectorAll('a').forEach((a) => (a.onclick = () => watch(a.dataset.id)));
+  } catch {}
+}
+if ($('pw').value) loadHist();
+</script>
+</body>
+</html>
