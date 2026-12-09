@@ -33,3 +33,11 @@ create table if not exists files (
 alter table tasks enable row level security;
 alter table steps enable row level security;
 alter table files enable row level security;
+
+-- Naye Supabase projects SQL se bani tables ko API roles ko automatically grant nahi karte.
+-- service_role ko access do (warna "permission denied for table tasks" aata hai).
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
