@@ -1,6 +1,15 @@
 import { sb, json, authed } from '../lib/util.mjs';
 
 export default async (req) => {
+  try {
+    return await handle(req);
+  } catch (e) {
+    console.error(e);
+    return json({ error: e.message || 'Server error' }, 500);
+  }
+};
+
+async function handle(req) {
   if (!authed(req)) return json({ error: 'Password galat hai' }, 401);
   const db = sb();
   const url = new URL(req.url);
@@ -29,4 +38,4 @@ export default async (req) => {
     db.from('files').select('path,content').eq('task_id', id).order('path'),
   ]);
   return json({ task: t.data, steps: s.data, files: f.data });
-};
+}
